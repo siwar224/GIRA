@@ -12,6 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const url = process.env.TEST_DATABASE_URL?.trim();
 const schema = `test_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 let client: pg.Client;
+let connected = false;
+let schemaCreated = false;
 
 async function pgCode(query: Promise<unknown>): Promise<string | undefined> {
   try {
@@ -36,7 +38,9 @@ describe.skipIf(!url)("database schema (TEST_DATABASE_URL)", () => {
   beforeAll(async () => {
     client = new pg.Client({ connectionString: url });
     await client.connect();
+    connected = true;
     await client.query(`CREATE SCHEMA ${schema}`);
+    schemaCreated = true;
     await client.query(`SET search_path TO ${schema}, public`);
     // Every migration, in order, exactly as `npm run db:migrate` applies them.
     const dir = path.resolve(import.meta.dirname, "../../db/migrations");
@@ -46,9 +50,12 @@ describe.skipIf(!url)("database schema (TEST_DATABASE_URL)", () => {
   });
 
   afterAll(async () => {
-    if (!client) return;
-    await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await client.end();
+    if (!connected) return;
+    try {
+      if (schemaCreated) await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    } finally {
+      await client.end();
+    }
   });
 
   describe("bookings", () => {
